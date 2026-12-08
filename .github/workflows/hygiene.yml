@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies
@@ -59,18 +59,25 @@ jobs:
           # severity in production deps, with .npmauditignore as the documented
           # exception for a genuinely upstream-blocked case. This is the same
           # gate used in ci.yml and docker-publish.yml.
-          if npm run security:audit; then
+          if npm run security:audit > audit-gate.log 2>&1; then
             echo "blocking=0" >> $GITHUB_OUTPUT
           else
             echo "blocking=1" >> $GITHUB_OUTPUT
+            echo "::error::Production dependency audit failed; see audit-gate.log in the hygiene artifact."
           fi
+          cat audit-gate.log
 
       - name: ESLint (warnings + errors)
         id: lint
         run: |
-          npm run lint -- --format json --output-file lint.json 2>/dev/null || true
-          ERRORS=$(cat lint.json | python3 -c "import json,sys; d=json.load(sys.stdin); print(sum(f['errorCount'] for f in d))" 2>/dev/null || echo 0)
-          WARNINGS=$(cat lint.json | python3 -c "import json,sys; d=json.load(sys.stdin); print(sum(f['warningCount'] for f in d))" 2>/dev/null || echo 0)
+          STATUS=0
+          npm run lint -- --format json --output-file lint.json || STATUS=$?
+          if [[ "$STATUS" -gt 1 ]]; then
+            echo "::error::ESLint failed to execute (exit $STATUS)."
+            exit "$STATUS"
+          fi
+          ERRORS=$(python3 -c "import json; d=json.load(open('lint.json')); print(sum(f['errorCount'] for f in d))")
+          WARNINGS=$(python3 -c "import json; d=json.load(open('lint.json')); print(sum(f['warningCount'] for f in d))")
           echo "errors=$ERRORS" >> $GITHUB_OUTPUT
           echo "warnings=$WARNINGS" >> $GITHUB_OUTPUT
           {
@@ -85,8 +92,8 @@ jobs:
         id: semgrep
         run: |
           pip install semgrep --quiet
-          semgrep --config=p/typescript --config=p/nextjs --config=p/owasp-top-ten src/ --json > semgrep.json 2>/dev/null || true
-          FINDINGS=$(cat semgrep.json | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d.get('results',[])))" 2>/dev/null || echo 0)
+          semgrep --config=p/typescript --config=p/nextjs --config=p/owasp-top-ten src/ connectors/ --json > semgrep.json
+          FINDINGS=$(python3 -c "import json; d=json.load(open('semgrep.json')); print(len(d['results']))")
           echo "findings=$FINDINGS" >> $GITHUB_OUTPUT
           {
             echo "## Semgrep SAST"
@@ -96,12 +103,32 @@ jobs:
           } >> $GITHUB_STEP_SUMMARY
 
       - name: Fail if regressions detected
+        if: always()
+        env:
+          AUDIT_BLOCKING: ${{ steps.audit_gate.outputs.blocking }}
+          ERRORS: ${{ steps.lint.outputs.errors }}
+          FINDINGS: ${{ steps.semgrep.outputs.findings }}
         run: |
-          AUDIT_BLOCKING=${{ steps.audit_gate.outputs.blocking }}
-          ERRORS=${{ steps.lint.outputs.errors }}
-          FINDINGS=${{ steps.semgrep.outputs.findings }}
+          if [[ ! "$AUDIT_BLOCKING" =~ ^[01]$ || ! "$ERRORS" =~ ^[0-9]+$ || ! "$FINDINGS" =~ ^[0-9]+$ ]]; then
+            echo "::error::Hygiene checks did not all complete; inspect the failed step and report artifacts."
+            exit 1
+          fi
           if [[ "$AUDIT_BLOCKING" -eq 1 || "$ERRORS" -gt 0 || "$FINDINGS" -gt 0 ]]; then
-            echo "❌ Regressions detected — see summary above."
+            MESSAGE="Regressions detected: production audit blocking=$AUDIT_BLOCKING, ESLint errors=$ERRORS, Semgrep findings=$FINDINGS."
+            echo "::error::$MESSAGE"
+            echo "### ❌ $MESSAGE" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           echo "✅ No regressions."
+
+      - name: Upload hygiene reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hygiene-${{ github.run_number }}
+          path: |
+            audit.json
+            audit-gate.log
+            lint.json
+            semgrep.json
+          retention-days: 14
