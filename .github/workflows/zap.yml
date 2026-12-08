@@ -3,7 +3,7 @@ name: ZAP Security Scan (Scheduled)
 # Scans the live beta deployment weekly.
 # Requires the ZAP_TARGET_URL repository variable to be set in GitHub:
 #   Settings → Secrets and variables → Actions → Variables → ZAP_TARGET_URL
-#   Value: https://ai-beta.plexorcist.synology.me (or current beta URL)
+#   Value: https://tb.chrisrothwell.com (beta; production is https://t.chrisrothwell.com)
 #
 # Accepted findings are suppressed via .zap/rules.tsv.
 # New unexpected findings will fail the workflow and appear in the Actions summary.
@@ -24,6 +24,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check target configuration, TLS and reachability
+        env:
+          ZAP_TARGET_URL: ${{ vars.ZAP_TARGET_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          target = os.environ.get('ZAP_TARGET_URL', '')
+          url = urlsplit(target)
+          if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password or url.query or url.fragment or any(c.isspace() for c in target):
+              raise SystemExit('::error::Set ZAP_TARGET_URL to an HTTP(S) scan URL without credentials, query, fragment or whitespace.')
+          PY
+          if ! curl --fail --silent --show-error --location --max-redirs 5 \
+            --proto '=http,https' --proto-redir '=http,https' \
+            --connect-timeout 15 --max-time 60 --output /dev/null "$ZAP_TARGET_URL"; then
+            echo "::error::ZAP target preflight failed. Check DNS, public reachability and the reverse-proxy TLS certificate/chain."
+            echo '### ZAP target preflight failed — check DNS, reachability and TLS certificate/chain.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
       - name: ZAP Baseline Scan
         uses: zaproxy/action-baseline@v0.15.0
         with:
@@ -34,3 +54,17 @@ jobs:
           artifact_name: zap-baseline-${{ github.run_number }}
           cmd_options: >-
             -z "-config spider.excludeList=.*\/api\/chat.*,.*\/api\/realtime\/.*,.*\/api\/voice\/.*,.*\/api\/report-issue.*,.*\/api\/mcp.*,.*\/api\/plex\/.*,.*\/api\/tmdb\/.*,.*\/api\/services\/.*,.*\/api\/setup\/.*,.*\/api\/settings\/langfuse.*,.*\/api\/internal.*"
+
+      # action-baseline returns early on exit 3, before its own artifact upload.
+      - name: Preserve ZAP diagnostics on scan errors
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: zap-diagnostics-${{ github.run_number }}
+          path: |
+            report_*.json
+            report_*.md
+            report_*.html
+            zap.yaml
+          if-no-files-found: ignore
+          retention-days: 14
