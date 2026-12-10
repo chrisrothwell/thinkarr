@@ -387,7 +387,7 @@ Lifecycle changes and credential replacement occur in SQLite transactions with m
 Chat and realtime event callbacks read current conversation/options/connection values from refs synchronized in `useLayoutEffect`, after React commits and before browser events. Rendering does not mutate these refs, so an abandoned concurrent render cannot publish uncommitted callback state. Conversation-list effects update state from fetch promise callbacks; a missing channel-link token derives the expired view directly rather than scheduling a synchronous effect update.
 
 ### Dependency Audit Scope
-The application package version is `1.1.11-beta.1`; the companion package remains `1.0.0`, pinned to OpenClaw `2026.10.4`. Application version metadata does not independently change the companion/host compatibility contract.
+The application package version is stable `1.1.11`; the companion package remains `1.0.0`, pinned to OpenClaw `2026.10.4`. Application version metadata does not independently change the companion/host compatibility contract.
 
 The lockfile is the application deployment dependency contract. The CI production audit blocks on every severity and updates must use fixed compatible dependency versions without bypassing the gate. Development-only findings are reported separately. App CI and Docker use Node 26. The companion's declared runtime engine range is checked again during clean-consumer installation of its actual npm archive.
 
