@@ -1,7 +1,7 @@
 {
   "version": 1,
   "repository": "chrisrothwell/thinkarr",
-  "sourceSha256": "6585ff4396659da2e5feaa704cb2a491b771c9b1ae675695bf16543368f79041",
+  "sourceSha256": "0fa80cd9bf82807c62d5936aca1b5779fc40f1760595997a129f93cc876b56d0",
   "findings": [
     {
       "alertNumber": 22,
