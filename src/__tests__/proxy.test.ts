@@ -49,10 +49,11 @@ describe("proxy middleware", () => {
     }
   );
 
-  it("redirects protected path to /login when no session cookie", () => {
-    const res = proxy(makeRequest("/"));
+  it.each(["/", "/sitemap.xml", "/chat", "/settings"])("redirects protected path %s with an explicit plain-text content type when no session cookie", (path) => {
+    const res = proxy(makeRequest(path));
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/login");
+    expect(res.headers.get("location")).toBe("http://localhost:3000/login");
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
   });
 
   it("allows protected path when session cookie is present", () => {

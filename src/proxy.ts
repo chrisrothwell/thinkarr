@@ -47,7 +47,10 @@ export function proxy(request: NextRequest) {
   const hasSession = request.cookies.has(SESSION_COOKIE);
   if (!hasSession) {
     const loginUrl = new URL("/login", request.url);
-    return NextResponse.redirect(loginUrl);
+    return NextResponse.redirect(loginUrl, {
+      // Next.js emits the redirect destination as a plain-text response body.
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
   }
 
   return NextResponse.next();
