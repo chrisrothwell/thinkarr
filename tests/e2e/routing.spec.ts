@@ -48,6 +48,16 @@ test.describe("stale session redirect", () => {
 });
 
 test.describe("root redirect — post-setup", () => {
+  for (const path of ["/", "/sitemap.xml"]) {
+    test(`${path} declares a content type on the unauthenticated redirect response`, async ({ request }) => {
+      const response = await request.get(path, { maxRedirects: 0 });
+      expect(response.status()).toBe(307);
+      expect(new URL(response.headers()["location"], response.url()).pathname).toBe("/login");
+      expect(response.headers()["content-type"]).toBe("text/plain; charset=utf-8");
+      expect(await response.text()).toContain("/login");
+    });
+  }
+
   test("/ redirects unauthenticated visitors to /login", async ({ page }) => {
     // Root page redirects to /chat when users exist, but the auth middleware
     // then redirects unauthenticated visitors to /login.
